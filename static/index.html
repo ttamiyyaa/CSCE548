@@ -1,0 +1,50 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>Homework Tracker - Project 3</title>
+  <style>
+    body{font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial; padding:18px;}
+    button{margin:6px 6px 6px 0;}
+    pre{background:#f6f8fa;padding:12px;border-radius:6px;max-height:360px;overflow:auto;}
+  </style>
+</head>
+<body>
+  <h2>Homework Tracker — Project 3</h2>
+  <p>Click a button to call the service GET endpoints and display results.</p>
+
+  <div>
+    <button onclick="call('/courses')">GET /courses</button>
+    <button onclick="call('/assignments')">GET /assignments</button>
+    <button onclick="call('/assignments/1')">GET /assignments/1</button>
+    <button onclick="call('/users')">GET /users</button>
+    <button onclick="call('/users/1')">GET /users/1</button>
+    <button onclick="call('/enrollments')">GET /enrollments</button>
+    <button onclick="call('/submissions')">GET /submissions</button>
+    <button onclick="call('/submissions/1')">GET /submissions/1</button>
+  </div>
+
+  <h3>Response</h3>
+  <pre id="out">(no response yet)</pre>
+
+<script>
+async function call(path){
+  document.getElementById('out').textContent = 'Loading ' + path + ' ...';
+  try {
+    const res = await fetch(path);
+    const contentType = res.headers.get('content-type') || '';
+    let text;
+    if (contentType.includes('application/json')) {
+      const data = await res.json();
+      text = JSON.stringify(data, null, 2);
+    } else {
+      text = await res.text();
+    }
+    document.getElementById('out').textContent = path + '\\n\\n' + text;
+  } catch (err) {
+    document.getElementById('out').textContent = 'Error: ' + err;
+  }
+}
+</script>
+</body>
+</html>

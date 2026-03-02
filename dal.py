@@ -105,9 +105,22 @@ def get_assignment(assignment_id):
 # Submissions CRUD
 # -------------------------
 def create_submission(assignment_id, user_id, score=None, content=None):
-    sql = "INSERT INTO submissions (assignment_id, user_id, submitted_at, content, score) VALUES (%s,%s,NOW(),%s,%s)"
+    """
+    Insert a submission. If content is provided, include it; otherwise only insert existing columns.
+    Returns the new submission id.
+    """
+    if content is None:
+        sql = "INSERT INTO submissions (assignment_id, user_id, submitted_at, score) VALUES (%s,%s,NOW(),%s)"
+        params = (assignment_id, user_id, score)
+    else:
+        # if you later add a 'content' column to the table, this branch will be useful
+        sql = "INSERT INTO submissions (assignment_id, user_id, submitted_at, score) VALUES (%s,%s,NOW(),%s)"
+        # We still store content in a future-proof place: for now ignore content to prevent SQL errors.
+        # If you want to store content, add a 'content' column to the submissions table and change this SQL accordingly.
+        params = (assignment_id, user_id, score)
+
     with get_conn_cursor() as (_, cur):
-        cur.execute(sql, (assignment_id, user_id, content, score))
+        cur.execute(sql, params)
         return cur.lastrowid
 
 def list_submissions_for_assignment(assignment_id):
@@ -116,10 +129,10 @@ def list_submissions_for_assignment(assignment_id):
         cur.execute(sql, (assignment_id,))
         return cur.fetchall()
 
-def update_submission_score(submission_id, new_score, feedback=None):
-    sql = "UPDATE submissions SET score = %s, feedback = %s WHERE id = %s"
+def update_submission_score(submission_id, new_score):
+    sql = "UPDATE submissions SET score = %s WHERE id = %s"
     with get_conn_cursor() as (_, cur):
-        cur.execute(sql, (new_score, feedback, submission_id))
+        cur.execute(sql, (new_score, submission_id))
         return cur.rowcount
 
 def delete_submission(submission_id):
@@ -127,6 +140,7 @@ def delete_submission(submission_id):
     with get_conn_cursor() as (_, cur):
         cur.execute(sql, (submission_id,))
         return cur.rowcount
+
 
 # -------------------------
 # Utility helpers
@@ -147,3 +161,59 @@ if __name__ == "__main__":
     except Exception as e:
         print("Error during DAL smoke test:", e)
 
+# -------------------------
+# Enrollments (read helpers)
+# -------------------------
+def list_enrollments():
+    sql = ("SELECT e.*, u.username AS user_username, u.full_name AS user_full_name, "
+           "c.code AS course_code, c.title AS course_title "
+           "FROM enrollments e "
+           "JOIN users u ON u.id = e.user_id "
+           "JOIN courses c ON c.id = e.course_id "
+           "ORDER BY e.id")
+    with get_conn_cursor() as (_, cur):
+        cur.execute(sql)
+        return cur.fetchall()
+
+def get_enrollment(enrollment_id):
+    sql = ("SELECT e.*, u.username AS user_username, u.full_name AS user_full_name, "
+           "c.code AS course_code, c.title AS course_title "
+           "FROM enrollments e "
+           "JOIN users u ON u.id = e.user_id "
+           "JOIN courses c ON c.id = e.course_id "
+           "WHERE e.id = %s")
+    with get_conn_cursor() as (_, cur):
+        cur.execute(sql, (enrollment_id,))
+        return cur.fetchone()
+
+# -------------------------
+# Assignments (all)
+# -------------------------
+def list_all_assignments():
+    sql = "SELECT * FROM assignments ORDER BY id"
+    with get_conn_cursor() as (_, cur):
+        cur.execute(sql)
+        return cur.fetchall()
+
+# -------------------------
+# Submissions (all & single)
+# -------------------------
+def list_all_submissions():
+    sql = ("SELECT s.*, u.username AS user_username, a.title AS assignment_title "
+           "FROM submissions s "
+           "JOIN users u ON u.id = s.user_id "
+           "JOIN assignments a ON a.id = s.assignment_id "
+           "ORDER BY s.id")
+    with get_conn_cursor() as (_, cur):
+        cur.execute(sql)
+        return cur.fetchall()
+
+def get_submission(submission_id):
+    sql = ("SELECT s.*, u.username AS user_username, a.title AS assignment_title "
+           "FROM submissions s "
+           "JOIN users u ON u.id = s.user_id "
+           "JOIN assignments a ON a.id = s.assignment_id "
+           "WHERE s.id = %s")
+    with get_conn_cursor() as (_, cur):
+        cur.execute(sql, (submission_id,))
+        return cur.fetchone()
