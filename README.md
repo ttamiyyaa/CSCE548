@@ -1,63 +1,39 @@
 # COPYRIGHT Tamiya Shepherd
-# CSCE 548 – Project 1  
-Homework / Assignment Tracker
+# CSCE 548 – Project
 
-## Overview
-This project is a console-based Homework / Assignment Tracker designed to model a real-world software project structure. It includes a relational database, a Python data access layer (DAL) with CRUD operations, and a simple console frontend to retrieve and manipulate records.
+This project is a simple homework tracking system using:
 
-The project is designed to be extended throughout the semester.
+- MySQL database
+- Python Data Access Layer (DAL)
+- FastAPI service
+- Friendly HTML client
 
----
+## How to Run
 
-## Tech Stack
-- **Database:** MySQL
-- **Language:** Python 3
-- **Libraries:** mysql-connector-python, python-dotenv
-- **Environment:** Python virtual environment (venv)
+1. Create database:
 
----
+mysql -u root -p < schema_and_seed_mysql.sql
 
-## Database Schema
-The database contains **5 tables**:
+2. Create virtual environment:
 
-- `users` – students and instructors  
-- `courses` – academic courses  
-- `enrollments` – many-to-many relationship between users and courses  
-- `assignments` – assignments belonging to courses  
-- `submissions` – student submissions for assignments  
+python3 -m venv venv
+source venv/bin/activate
 
-Foreign keys are used to enforce relationships between tables.
+3. Install dependencies:
 
----
+pip install -r requirements.txt
 
-## Setup Instructions
+4. Create `.env` file with database credentials.
 
-### 1. Database Setup
-Run the SQL script to create and seed the database:
+5. Start service:
 
-```bash
-/usr/local/mysql/bin/mysql -u root -p < schema_and_seed_mysql.sql
+python -m uvicorn service:app --reload --port 8000
 
-## Project 2 – Business and Service Layers
+6. Open browser:
 
-Project 2 extends the Homework Tracker by adding:
+http://127.0.0.1:8000/
 
-- A **Business Layer** (`business.py`) that enforces validation rules.
-- A **Service Layer** (`service.py`) implemented using FastAPI.
-- A **Console Client** (`client.py`) that calls the service endpoints.
+## Screenshots
 
-### How to Run Project 2
-
-1. Activate the virtual environment: source venv/bin/activate
-
-2. Start the service: uvicorn service:app --reload --port 8000
-
-3. In a second terminal, run the client: python client.py
-
-The client demonstrates:
-- Retrieving courses
-- Retrieving assignments
-- Submitting assignments
-- Business rule validation
-
+See `/screenshots` folder for proof of system tests.
 

@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Homework Tracker — Friendly Client</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial; margin: 18px; color: #111; }
+    h1 { margin-bottom: 6px; }
+    .muted { color: #555; font-size: 0.95rem; margin-bottom: 18px; }
+    .card { border: 1px solid #e0e0e0; border-radius: 8px; padding: 14px; margin-bottom: 18px; background:#fff; box-shadow: 0 1px 4px rgba(0,0,0,0.03); }
+    label { display:block; margin-top:8px; font-weight:600; }
+    select, input[type="text"], textarea { width:100%; padding:8px; margin-top:6px; box-sizing:border-box; border-radius:6px; border:1px solid #ccc; }
+    button { padding:10px 14px; margin-top:10px; border-radius:8px; border: none; cursor:pointer; background:#2563eb; color:white; font-weight:600; }
+    button.secondary { background:#6b7280; }
+    table { width:100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { text-align:left; padding:8px; border-bottom:1px solid #eee; vertical-align: middle; }
+    th { color:#333; font-weight:700; font-size:0.95rem; }
+    .tiny { font-size:0.9rem; color:#666; }
+    .success { color: #065f46; background:#ecfdf5; padding:8px; border-radius:6px; margin-top:8px; display:inline-block; }
+    .error { color:#b91c1c; background:#fff1f2; padding:8px; border-radius:6px; margin-top:8px; display:inline-block; }
+    .center { text-align:center; }
+    .small { font-size:0.9rem; color:#444; }
+  </style>
+</head>
+<body>
+  <h1>Homework Tracker — Friendly Client</h1>
+  <div class="muted">Simple UI to view courses/assignments and submit work. Designed to be easy to read — no raw JSON.</div>
+
+  <div class="card" id="coursesCard">
+    <label for="coursesSelect">Select a course</label>
+    <select id="coursesSelect"><option>Loading courses…</option></select>
+    <div class="small">Click a course to see its assignments below.</div>
+  </div>
+
+  <div class="card" id="assignmentsCard">
+    <h3>Assignments</h3>
+    <div id="assignmentsArea" class="tiny">Select a course to show assignments.</div>
+  </div>
+
+  <div class="card" id="submitCard">
+    <h3>Submit an assignment</h3>
+    <div class="tiny">Choose a course → choose an assignment → enter your user id and an optional note. Then press Submit.</div>
+
+    <label for="assignmentsForSubmit">Choose assignment</label>
+    <select id="assignmentsForSubmit"><option value="">(no assignment selected)</option></select>
+
+    <label for="userIdInput">Your user id</label>
+    <input id="userIdInput" type="text" placeholder="Enter your numeric user id, e.g. 1" />
+
+    <label for="noteInput">Optional note (short)</label>
+    <textarea id="noteInput" rows="3" placeholder="Short note for your submission (optional)"></textarea>
+
+    <button id="submitBtn">Submit assignment</button>
+    <div id="submitMessage" role="status" aria-live="polite"></div>
+  </div>
+
+  <div id="log" class="tiny center">Service status: <span id="serviceStatus">unknown</span></div>
+
+<script>
+(async function(){
+  // base API root - adjust if your service runs on different host/port
+  const API_ROOT = window.location.origin; // this works when service serves static + API on same origin
+  const EL = (id)=>document.getElementById(id);
+
+  // UI elements
+  const coursesSelect = EL('coursesSelect');
+  const assignmentsArea = EL('assignmentsArea');
+  const assignmentsForSubmit = EL('assignmentsForSubmit');
+  const submitBtn = EL('submitBtn');
+  const userIdInput = EL('userIdInput');
+  const noteInput = EL('noteInput');
+  const submitMessage = EL('submitMessage');
+  const serviceStatus = EL('serviceStatus');
+
+  // Helpful: show clear friendly message when API fails.
+  function showError(el, msg) {
+    el.innerHTML = `<div class="error">${msg}</div>`;
+  }
+  function showSuccess(el, msg) {
+    el.innerHTML = `<div class="success">${msg}</div>`;
+  }
+  function clearMsg(el) { el.innerHTML = ''; }
+
+  // Format date as human-friendly
+  function fmtDate(s) {
+    if (!s) return 'No date';
+    try {
+      const d = new Date(s);
+      // options for a friendly format
+      return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    } catch(e) { return s; }
+  }
+
+  // Safe fetch with fallback path tries (for endpoint variations)
+  async function tryFetch(urls, options) {
+    // urls = array of url strings to try in order
+    let lastResp = null;
+    let lastErr = null;
+    for (const u of urls) {
+      try {
+        const r = await fetch(u, options);
+        const text = await r.text();
+        let data = null;
+        try { data = text ? JSON.parse(text) : null; } catch(e) { data = text; }
+        lastResp = { url: u, ok: r.ok, status: r.status, data, rawText: text };
+
+        // If response is OK (2xx) return it. Otherwise continue to next candidate.
+        if (r.ok) return lastResp;
+
+        // for non-OK responses we continue trying other URLs
+      } catch(err) {
+        lastErr = err; // network error, remember it and continue
+      }
+    }
+    // If we get here none of the URLs returned ok. Prefer returning the last non-OK response
+    // so callers can show a helpful message; if there was a network error and no response, throw it.
+    if (lastResp) return lastResp;
+    throw lastErr || new Error('All fetch attempts failed');
+  }
+
+  async function loadCourses(){
+    clearMsg(submitMessage);
+    coursesSelect.innerHTML = '<option>Loading courses…</option>';
+    try {
+      const resp = await tryFetch(
+        [API_ROOT + '/courses', API_ROOT + '/api/courses', API_ROOT + '/courses/'],
+        { method: 'GET' }
+      );
+      if (!resp.ok) {
+        serviceStatus.textContent = `Error ${resp.status} on ${resp.url}`;
+        showError(assignmentsArea, `Failed to load courses (HTTP ${resp.status}).`);
+        coursesSelect.innerHTML = '<option>(failed to load)</option>';
+        return;
+      }
+      serviceStatus.textContent = 'OK';
+      let courses = resp.data;
+      if (!Array.isArray(courses)) {
+        // try to find list inside { courses: [...] } or similar
+        if (courses && courses.courses) courses = courses.courses;
+        else courses = [];
+      }
+      if (courses.length === 0) {
+        coursesSelect.innerHTML = '<option>(no courses)</option>';
+        assignmentsArea.textContent = 'No courses found.';
+        return;
+      }
+      coursesSelect.innerHTML = '';
+      courses.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.id ?? c.ID ?? c.course_id ?? c.code ?? JSON.stringify(c);
+        opt.textContent = (c.code ? `${c.code} — ` : '') + (c.title || c.name || `Course ${opt.value}`);
+        // keep the numeric id in dataset when possible
+        if (c.id) opt.dataset.id = c.id;
+        coursesSelect.appendChild(opt);
+      });
+      // select first course
+      coursesSelect.selectedIndex = 0;
+      const first = coursesSelect.options[0];
+      const courseId = first.dataset.id || first.value;
+      await loadAssignmentsForCourse(courseId);
+    } catch(err) {
+      console.error(err);
+      serviceStatus.textContent = 'Unavailable';
+      showError(assignmentsArea, 'Could not contact the service. Is the server running?');
+      coursesSelect.innerHTML = '<option>(error)</option>';
+    }
+  }
+
+  async function loadAssignmentsForCourse(courseId) {
+    clearMsg(submitMessage);
+    assignmentsArea.innerHTML = 'Loading assignments…';
+    assignmentsForSubmit.innerHTML = '<option value="">(no assignment)</option>';
+    try {
+      // try two common patterns for assignments endpoint
+      const urls = [
+        API_ROOT + `/courses/${courseId}/assignments`,
+        API_ROOT + `/assignments?course_id=${courseId}`,
+        API_ROOT + `/assignments/course/${courseId}`,
+        API_ROOT + `/api/assignments?course_id=${courseId}`
+      ];
+      const resp = await tryFetch(urls, { method: 'GET' });
+      if (!resp.ok) {
+        showError(assignmentsArea, `Failed to load assignments (HTTP ${resp.status}).`);
+        return;
+      }
+      let assignments = resp.data;
+      if (!Array.isArray(assignments)) {
+        // some APIs return {assignments: [...]}
+        if (assignments && assignments.assignments) assignments = assignments.assignments;
+        else assignments = [];
+      }
+      if (assignments.length === 0) {
+        assignmentsArea.innerHTML = '<div class="tiny">No assignments found for this course.</div>';
+        return;
+      }
+      // Build a simple table
+      const rows = assignments.map(a => {
+        const due = a.due_date ?? a.due ?? a.dueDate ?? a.due_date_time ?? null;
+        const pts = a.points ?? a.points_total ?? '-';
+        const title = a.title ?? a.name ?? `Assignment ${a.id ?? ''}`;
+        const aid = a.id ?? a.assignment_id ?? a.AID ?? '';
+        return { id: aid, title, due, pts };
+      });
+
+      // render table
+      let html = `<table aria-live="polite"><thead><tr><th>Title</th><th>Due</th><th>Points</th><th class="center">Action</th></tr></thead><tbody>`;
+      rows.forEach(r => {
+        html += `<tr>
+          <td>${escapeHtml(r.title)}</td>
+          <td>${fmtDate(r.due)}</td>
+          <td>${r.pts}</td>
+          <td class="center"><button data-aid="${r.id}" class="chooseBtn">Choose</button></td>
+        </tr>`;
+      });
+      html += `</tbody></table>`;
+      assignmentsArea.innerHTML = html;
+
+      // fill assignmentsForSubmit select
+      assignmentsForSubmit.innerHTML = '<option value="">(choose assignment)</option>';
+      rows.forEach(r => {
+        const opt = document.createElement('option');
+        opt.value = r.id;
+        opt.textContent = `${r.title} — due ${fmtDate(r.due)}`;
+        assignmentsForSubmit.appendChild(opt);
+      });
+
+      // wire choose buttons
+      document.querySelectorAll('.chooseBtn').forEach(b => {
+        b.addEventListener('click', (e) => {
+          const aid = e.currentTarget.dataset.aid;
+          assignmentsForSubmit.value = aid;
+          // scroll to submit area so grandma sees it
+          document.getElementById('submitCard').scrollIntoView({behavior:'smooth', block:'center'});
+        });
+      });
+
+    } catch(err) {
+      console.error(err);
+      showError(assignmentsArea, 'Error loading assignments. See console for details.');
+    }
+  }
+
+  // submission
+  submitBtn.addEventListener('click', async ()=>{
+    clearMsg(submitMessage);
+    const aid = assignmentsForSubmit.value;
+    const uid = userIdInput.value.trim();
+    const note = noteInput.value.trim();
+    if (!aid) { showError(submitMessage, 'Please choose an assignment first.'); return; }
+    if (!uid || isNaN(Number(uid))) { showError(submitMessage, 'Please enter a numeric user id (e.g. 1).'); return; }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Submitting…';
+    try {
+      // attempt likely endpoint
+      const postUrls = [
+        API_ROOT + '/submissions',
+        API_ROOT + '/api/submissions',
+        API_ROOT + '/submit',
+        API_ROOT + '/service/submissions'
+      ];
+      const payload = { assignment_id: Number(aid), user_id: Number(uid) };
+      if (note) payload.content = note;
+
+      const resp = await tryFetch(postUrls, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (!resp.ok) {
+        // resp.data may contain an error detail
+        const msg = (resp.data && resp.data.detail) ? resp.data.detail : `HTTP ${resp.status} from ${resp.url}`;
+        showError(submitMessage, `Submission failed: ${escapeHtml(String(msg))}`);
+        serviceStatus.textContent = `Error ${resp.status}`;
+      } else {
+        // resp.data may include {submission_id: N} or full object
+        let id = (resp.data && (resp.data.submission_id ?? resp.data.id)) || '(unknown)';
+        if (typeof id === 'object') id = JSON.stringify(id);
+        showSuccess(submitMessage, `Submission created: ${escapeHtml(String(id))}`);
+      }
+
+    } catch(err) {
+      console.error(err);
+      showError(submitMessage, 'Network error: could not contact service. Is server running?');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Submit assignment';
+    }
+  });
+
+  // when course changes, reload assignments
+  coursesSelect.addEventListener('change', async () => {
+    const selected = coursesSelect.options[coursesSelect.selectedIndex];
+    const courseId = selected?.dataset?.id || selected?.value;
+    await loadAssignmentsForCourse(courseId);
+  });
+
+  // small helper to escape HTML when injecting text
+  function escapeHtml(s) {
+    if (!s && s !== 0) return '';
+    return String(s)
+      .replaceAll('&','&amp;')
+      .replaceAll('<','&lt;')
+      .replaceAll('>','&gt;')
+      .replaceAll('"','&quot;')
+      .replaceAll("'",'&#39;');
+  }
+
+  // initial load
+  await loadCourses();
+
+})();
+</script>
+</body>
+</html>
+
